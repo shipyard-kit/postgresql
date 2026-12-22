@@ -30,9 +30,9 @@ on:
         default: false
         type: boolean
       pg_version:
-        description: PostgreSQL version to build (for the default PG17 matrix entry).
+        description: PostgreSQL version to build.
         required: false
-        default: "17.12"
+        default: "17.0"
         type: string
   workflow_call:
     inputs:
@@ -51,9 +51,9 @@ on:
         default: false
         type: boolean
       pg_version:
-        description: PostgreSQL version to build (for the default PG17 matrix entry).
+        description: PostgreSQL version to build.
         required: false
-        default: "17.12"
+        default: "17.0"
         type: string
 
 permissions:
@@ -102,58 +102,22 @@ jobs:
             image_name: stunnel-server
             dockerfile: deploy/base-images/stunnel-server.Dockerfile
             context: deploy/base-images
-            tag_suffix: ""
-            allow_latest: true
             build_args: ""
           - name: build-push-ghcr-image-stunnel-client
             image_name: stunnel-client
             dockerfile: deploy/base-images/stunnel-client.Dockerfile
             context: deploy/base-images
-            tag_suffix: ""
-            allow_latest: true
             build_args: ""
-          - name: build-push-ghcr-image-postgresql-17
+          - name: build-push-ghcr-image-postgresql
             image_name: postgresql
             dockerfile: deploy/base-images/postgres-runtime-wth-extensions.Dockerfile
             context: deploy/base-images
-            tag_suffix: ""
-            allow_latest: true
             build_args: |
               PG_MAJOR=17
-              PG_VERSION=${{ inputs.pg_version || '17.12' }}
+              PG_VERSION=${{ inputs.pg_version || '17.0' }}
               PG_JIEBA_VERSION=v2.0.1
-              PG_VECTOR_VERSION=v1.0.0
-              PGMQ_VERSION=v1.13.2
-              INSTALL_PG_JIEBA=true
-          - name: build-push-ghcr-image-postgresql-18
-            image_name: postgresql
-            dockerfile: deploy/base-images/postgres-runtime-wth-extensions.Dockerfile
-            context: deploy/base-images
-            tag_suffix: "-pg18"
-            allow_latest: false
-            build_args: |
-              PG_MAJOR=18
-              PG_VERSION=18.7
-              PG_JIEBA_VERSION=v2.0.1
-              PG_VECTOR_VERSION=v1.0.0
-              PGMQ_VERSION=v1.13.2
-              INSTALL_PG_JIEBA=true
-          - name: build-push-ghcr-image-postgresql-19
-            image_name: postgresql
-            dockerfile: deploy/base-images/postgres-runtime-wth-extensions.Dockerfile
-            context: deploy/base-images
-            tag_suffix: "-pg19"
-            allow_latest: false
-            # pgvector v1.0.0 and pgmq v1.13.2 support PG15-PG19.
-            # Upstream jaiminpan/pg_jieba (v2.0.1, last commit 2022-11-22) is
-            # skipped by default on PG19 until validated against PG19 headers.
-            build_args: |
-              PG_MAJOR=19
-              PG_VERSION=19.0
-              PG_JIEBA_VERSION=v2.0.1
-              PG_VECTOR_VERSION=v1.0.0
-              PGMQ_VERSION=v1.13.2
-              INSTALL_PG_JIEBA=false
+              PG_VECTOR_VERSION=v0.8.1
+              PGMQ_VERSION=v1.8.0
     steps:
       - name: Check Out Repository
         id: source
@@ -198,10 +162,10 @@ jobs:
           # (compose 合法、CI 全绿、只有 Doco-CD 在主机上静默重试)。
           images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image_name }}
           tags: |
-            type=raw,value=${{ github.ref_name }}${{ matrix.tag_suffix }},enable=${{ github.ref_type == 'tag' }}
-            type=raw,value=${{ inputs.image_tag }}${{ matrix.tag_suffix }},enable=${{ inputs.image_tag != '' }}
-            type=sha,format=long,suffix=${{ matrix.tag_suffix }},enable=${{ inputs.image_tag == '' }}
-            type=raw,value=latest,enable=${{ inputs.push_latest == true && matrix.allow_latest == true }}
+            type=raw,value=${{ github.ref_name }},enable=${{ github.ref_type == 'tag' }}
+            type=raw,value=${{ inputs.image_tag }},enable=${{ inputs.image_tag != '' }}
+            type=sha,format=long,enable=${{ inputs.image_tag == '' }}
+            type=raw,value=latest,enable=${{ inputs.push_latest == true }}
 
       - name: Build And Push Image
         id: publish
@@ -212,11 +176,13 @@ jobs:
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           build-args: ${{ matrix.build_args }}
 
       - name: Record immutable PostgreSQL Main image evidence
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.name == 'build-push-ghcr-image-postgresql-17'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.image_name == 'postgresql'
         env:
           CHECKED_OUT_SHA: ${{ steps.source.outputs.commit }}
           IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
@@ -224,7 +190,7 @@ jobs:
         run: python3 .github/scripts/write-main-image-build.py
 
       - name: Retain immutable PostgreSQL Main image evidence
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.name == 'build-push-ghcr-image-postgresql-17'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.image_name == 'postgresql'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: postgresql-main-image-${{ github.run_id }}-${{ github.run_attempt }}
