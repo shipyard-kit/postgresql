@@ -3,7 +3,7 @@ set -euo pipefail
 
 CHART_DIR="${1:-${CHART_DIR:-deploy/helm/postgresql}}"
 REGISTRY="${2:-${REGISTRY:-ghcr.io}}"
-OCI_NAMESPACE="${3:-${OCI_NAMESPACE:-x-evor/charts}}"
+OCI_NAMESPACE="${3:-${OCI_NAMESPACE:-shipyard-kit/charts}}"
 TOKEN="${4:-${GHCR_TOKEN:-}}"
 USERNAME="${5:-${GHCR_USERNAME:-}}"
 
