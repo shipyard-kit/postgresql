@@ -43,8 +43,7 @@ Options:
   --help, -h             Show this help message
 
 Environment Variables (overrides config):
-  POSTGRES_DRILL_IMAGE   Docker image for ephemeral test (default: postgres:16.4-alpine;
-                         override for PG 17/18/19, e.g. postgres:17-alpine or postgres:18-alpine)
+  POSTGRES_DRILL_IMAGE   Docker image for ephemeral test (default: postgres:16.4-alpine)
   BACKUP_DIR             Directory containing backups (default: /var/backups/postgresql)
 EOF
 }

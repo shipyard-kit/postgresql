@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: "postgres-extensions:${PG_MAJOR:-17}"
+    image: "postgres-extensions:17"
     container_name: postgresql-svc-plus
     restart: unless-stopped
 
