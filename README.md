@@ -161,7 +161,13 @@ GitHub Actions 工作流 (`.github/workflows/ci-pipeline.yaml` / `pipeline.yaml`
 - **[代码分析报告](docs/COMPLETION_REPORT.md)** - 技术实现细节
 
 ## 📝 许可证
-MIT License - 详见 [LICENSE](LICENSE) 文件
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
+- **Primary License**: [Apache-2.0](LICENSE) (upstream fork notices preserved verbatim)
+- **Supplemental Addendum**: [NO CLAUDE License (`MITNC-1.0`)](LICENSE-MITNC-1.0) (upstream reference: <https://github.com/the-shop/mitnc>)
+- **SPDX Expression**: `Apache-2.0 AND LicenseRef-MITNC-1.0`
+
+The supplemental `MITNC-1.0` addendum applies to Shipyard original additions and modifications only. Upstream PostgreSQL / Pigsty copyright and license notices remain intact and unaffected.
 
 ## 🤝 贡献
 欢迎贡献! 请查看文档并提交 Pull Request。
