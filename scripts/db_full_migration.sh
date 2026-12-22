@@ -33,7 +33,7 @@ Options:
   --source-domain <domain>   Source service domain (default: ${SOURCE_DOMAIN})
   --target-domain <domain>   Target service domain for init/cert (default: ${TARGET_DOMAIN})
   --domain <domain>          Alias of --target-domain (backward compatibility)
-  --pg-major <ver>           PostgreSQL major version for target init (default: ${PG_MAJOR})
+  --pg-major <ver>           PostgreSQL major version for target init: 14|15|16|17|18|19 (default: ${PG_MAJOR})
   --pg-user <user>           PostgreSQL superuser for dump/import (default: ${PG_USER})
   --source-container <name>  Source postgres container (default: ${SOURCE_CONTAINER})
   --target-container <name>  Target postgres container (default: ${TARGET_CONTAINER})
@@ -127,6 +127,9 @@ parse_args() {
   if [[ "${#positional[@]}" -gt 2 ]]; then
     err "Too many positional arguments. Use: $(basename "$0") [SRC] [DEST] [options]"
     exit 1
+  fi
+  if [[ ! "$PG_MAJOR" =~ ^(14|15|16|17|18|19)$ ]]; then
+    log "WARNING: PG_MAJOR=${PG_MAJOR} is outside standard supported range (14, 15, 16, 17, 18, 19)."
   fi
 }
 

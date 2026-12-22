@@ -16,7 +16,7 @@
 curl -fsSL https://raw.githubusercontent.com/cloud-neutral-toolkit/postgresql.svc.plus/main/scripts/init_vhost.sh | bash
 ```
 
-指定 PostgreSQL 版本与域名：
+指定 PostgreSQL 版本与域名（支持 `14`–`19`；推荐 PG 17，也支持 `18` / `19`）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cloud-neutral-toolkit/postgresql.svc.plus/main/scripts/init_vhost.sh \

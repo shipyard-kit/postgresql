@@ -8,13 +8,27 @@
 # Image configuration
 POSTGRES_IMAGE_NAME ?= postgresql-svc-plus
 # Build arguments
+# Supported PG_MAJOR values: 17 (default), 18, 19
 PG_MAJOR ?= 17
 POSTGRES_IMAGE_TAG ?= $(PG_MAJOR)
 POSTGRES_FULL_IMAGE ?= $(POSTGRES_IMAGE_NAME):$(POSTGRES_IMAGE_TAG)
-PG_VERSION ?= 17.0
+ifeq ($(PG_MAJOR),17)
+PG_VERSION ?= 17.12
+else ifeq ($(PG_MAJOR),18)
+PG_VERSION ?= 18.7
+else ifeq ($(PG_MAJOR),19)
+PG_VERSION ?= 19.0
+else
+PG_VERSION ?= $(PG_MAJOR).0
+endif
 PG_JIEBA_VERSION ?= v2.0.1
-PG_VECTOR_VERSION ?= v0.8.1
-PGMQ_VERSION ?= v1.8.0
+PG_VECTOR_VERSION ?= v1.0.0
+PGMQ_VERSION ?= v1.13.2
+ifeq ($(PG_MAJOR),19)
+INSTALL_PG_JIEBA ?= false
+else
+INSTALL_PG_JIEBA ?= true
+endif
 
 # Docker registry (customize for your environment)
 DOCKER_REGISTRY ?= 
@@ -52,14 +66,15 @@ help:
 	@echo "  POSTGRES_IMAGE_NAME   = $(POSTGRES_IMAGE_NAME)"
 	@echo "  POSTGRES_IMAGE_TAG    = $(POSTGRES_IMAGE_TAG)"
 	@echo "  DOCKER_REGISTRY       = $(DOCKER_REGISTRY)"
-	@echo "  PG_MAJOR              = $(PG_MAJOR)"
+	@echo "  PG_MAJOR              = $(PG_MAJOR) (supported: 17, 18, 19)"
 	@echo "  PG_VERSION            = $(PG_VERSION)"
+	@echo "  INSTALL_PG_JIEBA      = $(INSTALL_PG_JIEBA)"
 	@echo "  BENCH_CASE            = $(BENCH_CASE)"
 	@echo "  PGHOST/PGPORT/PGUSER/PGDATABASE (for benchmarks, default PGPORT=15432)"
 	@echo "  ENV_FILE/PGHOST/PGPORT (for benchmarks-case-set)"
 
 build-postgres-image:
-	@echo "🔨 Building PostgreSQL $(PG_VERSION) with extensions..."
+	@echo "🔨 Building PostgreSQL $(PG_VERSION) (major $(PG_MAJOR), INSTALL_PG_JIEBA=$(INSTALL_PG_JIEBA)) with extensions..."
 	docker build \
 		-f deploy/base-images/postgres-runtime-wth-extensions.Dockerfile \
 		--build-arg PG_MAJOR=$(PG_MAJOR) \
@@ -67,6 +82,7 @@ build-postgres-image:
 		--build-arg PG_JIEBA_VERSION=$(PG_JIEBA_VERSION) \
 		--build-arg PG_VECTOR_VERSION=$(PG_VECTOR_VERSION) \
 		--build-arg PGMQ_VERSION=$(PGMQ_VERSION) \
+		--build-arg INSTALL_PG_JIEBA=$(INSTALL_PG_JIEBA) \
 		-t $(POSTGRES_FULL_IMAGE) \
 		deploy/base-images/
 	@echo "✅ Image built: $(POSTGRES_FULL_IMAGE)"

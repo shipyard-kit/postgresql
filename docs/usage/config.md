@@ -6,6 +6,7 @@
 
 | 变量 | 说明 | 默认值/示例 |
 | --- | --- | --- |
+| PG_MAJOR | PostgreSQL 主版本（支持 `14`–`19`；Compose 默认 `17`） | 17 |
 | POSTGRES_USER | 超级用户 | postgres |
 | POSTGRES_PASSWORD | 超级用户密码 | changeme_secure_password |
 | POSTGRES_DB | 默认数据库 | postgres |

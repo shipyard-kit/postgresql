@@ -9,9 +9,22 @@ This directory contains Docker Compose configurations for deploying PostgreSQL w
    cp .env.example .env
    ```
 
-2. **Edit `.env` file** and set secure passwords:
+2. **Edit `.env` file** and set secure passwords (and optional `PG_MAJOR`):
    ```bash
+   PG_MAJOR=17 # Supported: 14 | 15 | 16 | 17 (default) | 18 | 19
    POSTGRES_PASSWORD=your_secure_password
+   ```
+
+   Verified base image tags (`library/postgres`, checked 2026-12-21):
+   - **PG 17 (default)**: `17.12-bookworm` / `17-bookworm` (`pgvector v1.0.0`, `pgmq v1.13.2`, `pg_jieba v2.0.1`)
+   - **PG 18**: `18.7-bookworm` / `18-bookworm` (`pgvector v1.0.0`, `pgmq v1.13.2`, `pg_jieba v2.0.1`)
+   - **PG 19 (GA)**: `19.0-bookworm` / `19-bookworm` (`pgvector v1.0.0`, `pgmq v1.13.2`; `pg_jieba` defaults to disabled via `INSTALL_PG_JIEBA=false` because upstream `v2.0.1` has no PG19 validation)
+
+   Build the matching runtime image before starting Compose with PG 18 or PG 19:
+   ```bash
+   make build-postgres-image PG_MAJOR=18
+   # or
+   make build-postgres-image PG_MAJOR=19
    ```
 
 3. **Start PostgreSQL**:

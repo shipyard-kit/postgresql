@@ -8,9 +8,10 @@ service-specific images can build faster and remain consistent.
 
 - **OpenResty + GeoIP** (`openresty-geoip.Dockerfile`): OpenResty with GeoIP2
   libraries and `lua-resty-maxminddb` for MaxMind database lookups.
-- **PostgreSQL 16 + extensions** (`postgres-runtime-wth-extensions.Dockerfile`): PostgreSQL
-  with `pgvector`, `pg_jieba`, and `pg_cache` compiled into the server for
-  vector search and full-text tokenization.
+- **PostgreSQL 17/18/19 + extensions** (`postgres-runtime-wth-extensions.Dockerfile`): PostgreSQL
+  (default `PG_MAJOR=17`, also supporting `18` and `19`) with `pgvector`, `pgmq`, and
+  optional `pg_jieba` compiled into the server for vector search, message queueing,
+  and Chinese full-text tokenization.
 - **Go 1.23 builder** (`go-builder.Dockerfile`): Ubuntu 24.04 with the Go
   toolchain and build dependencies for the Account service and RAG server.
 - **Go runtime** (`go-runtime.Dockerfile`): Slim Ubuntu 24.04 runtime with CA
@@ -38,8 +39,12 @@ Or build individual images manually:
 # OpenResty with GeoIP
 make docker-openresty-geoip
 
-# PostgreSQL 16 with extensions
-make docker-postgres-extensions
+# PostgreSQL with extensions (default: PG17; also supports PG_MAJOR=18 and PG_MAJOR=19)
+make build-postgres-image
+make build-postgres-image PG_MAJOR=18
+make build-postgres-image PG_MAJOR=19
+# Optional: enable pg_jieba on PG19 once verified against PG19 headers
+make build-postgres-image PG_MAJOR=19 INSTALL_PG_JIEBA=true
 
 # Node.js builder (Node 22 + Yarn)
 make docker-node-builder
@@ -68,7 +73,13 @@ docker buildx build --platform linux/amd64,linux/arm64/v8 \
 Each target accepts an optional tag override, for example:
 
 ```bash
-make docker-postgres-extensions POSTGRES_EXT_IMAGE=my-registry/postgresql-svc-plus:17
+make build-postgres-image PG_MAJOR=17 POSTGRES_IMAGE_NAME=my-registry/postgresql-svc-plus
+make build-postgres-image PG_MAJOR=18 POSTGRES_IMAGE_NAME=my-registry/postgresql-svc-plus
+make build-postgres-image PG_MAJOR=19 POSTGRES_IMAGE_NAME=my-registry/postgresql-svc-plus
+
+# Or override via scripts/build-base-images.sh
+PG_MAJOR=18 bash scripts/build-base-images.sh
+PG_MAJOR=19 bash scripts/build-base-images.sh
 
 # Go builder (Go 1.23 + build tools)
 make docker-go-builder GO_BUILDER_IMAGE=my-registry/go-builder:1.23

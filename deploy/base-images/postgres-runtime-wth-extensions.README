@@ -19,6 +19,22 @@ as a unified data engine for CloudNeutral-Suite applications.
 - JSONB content and metadata storage
 - Hybrid keyword + semantic search
 
+## Supported PostgreSQL Versions
+
+| `PG_MAJOR` | Default `PG_VERSION` | Base Image | `pgvector` | `pgmq` | `pg_jieba` |
+| --- | --- | --- | --- | --- | --- |
+| `17` (default) | `17.12` | `postgres:17-bookworm` | `v1.0.0` | `v1.13.2` | `v2.0.1` (`INSTALL_PG_JIEBA=true`) |
+| `18` | `18.7` | `postgres:18-bookworm` | `v1.0.0` | `v1.13.2` | `v2.0.1` (`INSTALL_PG_JIEBA=true`) |
+| `19` | `19.0` | `postgres:19-bookworm` | `v1.0.0` | `v1.13.2` | skipped by default (`INSTALL_PG_JIEBA=false`; upstream `jaiminpan/pg_jieba` last updated 2022-11-22) |
+
+Override any build arg at build time, for example:
+
+```bash
+make build-postgres-image PG_MAJOR=18
+make build-postgres-image PG_MAJOR=19
+make build-postgres-image PG_MAJOR=19 INSTALL_PG_JIEBA=true
+```
+
 ## Not Included
 Platform-level or DBA-oriented extensions are intentionally excluded:
 - timescaledb

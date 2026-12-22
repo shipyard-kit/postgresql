@@ -39,8 +39,10 @@ docker-compose --profile admin up -d
 ## 2) 云服务器一键部署（Vhost）
 
 ```bash
-bash scripts/init_vhost.sh 16 db.example.com
+bash scripts/init_vhost.sh 17 db.example.com
 ```
+
+也支持 `18` / `19`（例如 `bash scripts/init_vhost.sh 18 db.example.com` 或 `bash scripts/init_vhost.sh 19 db.example.com`）。未传版本参数时 `init_vhost.sh` 默认 `16` 以保持向后兼容。
 
 默认会启用 stunnel（对外 5443，可按需改回 443）。
 

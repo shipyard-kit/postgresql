@@ -249,8 +249,8 @@ launch_vhost() {
     export PG_MAJOR="${1:-${PG_MAJOR:-16}}"
     
     # Validations for PG versions
-    if [[ ! "$PG_MAJOR" =~ ^(14|15|16|17|18)$ ]]; then
-        log_warn "PG_MAJOR=$PG_MAJOR is not in standard range (14, 15, 16, 17, 18)."
+    if [[ ! "$PG_MAJOR" =~ ^(14|15|16|17|18|19)$ ]]; then
+        log_warn "PG_MAJOR=$PG_MAJOR is not in standard range (14, 15, 16, 17, 18, 19)."
     fi
 
     # Support DOMAIN override
@@ -654,7 +654,7 @@ show_help() {
     echo "  init_vhost.sh reset"
     echo ""
     echo "Arguments:"
-    echo "  POSTGRES_VERSION  Support: 14 | 15 | 16 | 17 | 18 (Default: 16)"
+    echo "  POSTGRES_VERSION  Support: 14 | 15 | 16 | 17 | 18 | 19 (Default: 16)"
     echo "  DOMAIN            stunnel TLS endpoint (Default: current hostname)"
     echo "  ACME_MODE         auto | bootstrap | host-caddy (Default: auto)"
     echo "  STUNNEL_MODE      auto | docker-stunnel | host-stunnel4 (Default: auto)"
@@ -665,6 +665,8 @@ show_help() {
     echo ""
     echo "Examples:"
     echo "  bash scripts/init_vhost.sh 17 db.example.com"
+    echo "  bash scripts/init_vhost.sh 18 db.example.com"
+    echo "  bash scripts/init_vhost.sh 19 db.example.com"
     echo "  bash scripts/init_vhost.sh 17 db.example.com host-caddy host-stunnel4"
     echo "  bash scripts/init_vhost.sh 16 postgres.mycompany.net"
     echo "  curl -fsSL https://.../init_vhost.sh | bash -s -- 17 db.example.com"
