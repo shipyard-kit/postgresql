@@ -13,15 +13,16 @@
 
 > **提示**: `80/TCP` 仅用于 ACME 证书验证。本服务默认使用 **`5443/TCP`** 作为 Stunnel 安全入口；如需兼容历史客户端可改为 `443`。
 
-## 快速开始
+## 🚀 快速开始
 
 ### 一键安装 PostgreSQL 运行时
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/shipyard-kit/postgresql/main/scripts/init_vhost.sh \
+curl -fsSL https://raw.githubusercontent.com/ai-workspace-infra/postgresql.svc.plus/main/scripts/init_vhost.sh \
   | bash -s -- 17 db.example.com
 ```
-- `bash -s -- <PG版本> <域名>`（支持 `14`–`19`；示例使用 `17`，未传参数时 `init_vhost.sh` 默认 `16` 以保持向后兼容）
+- bash -s -- <PG版本> <域名>
+- 默认安装最新稳定版 (PG 16)，使用当前主机名作为域名
 
 > **详细指南**: 查看 [docs/QUICKSTART.md](docs/QUICKSTART.md) | [完整指南](docs/PROJECT_DETAILS.md)
 

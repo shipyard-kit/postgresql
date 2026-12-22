@@ -11,11 +11,10 @@
 
 set -euo pipefail
 
-# Pinned versions & defaults (PG_MAJOR supports 14|15|16|17|18|19; defaults kept backwards-compatible)
+# Pinned versions & defaults
 PINNED_INSTALLER_VERSION="1.0.0"
-PG_MAJOR="${PG_MAJOR:-16}"
-PINNED_PG_CLIENT="${PINNED_PG_CLIENT:-postgresql-client-${PG_MAJOR}}"
-PINNED_DRILL_IMAGE="${POSTGRES_DRILL_IMAGE:-postgres:16.4-alpine}"
+PINNED_PG_CLIENT="postgresql-client-16"
+PINNED_DRILL_IMAGE="postgres:16.4-alpine"
 PINNED_MC_VERSION="RELEASE.2024-10-08T09-37-26Z"
 MC_SHA256_AMD64="b1f0ef2319c0428f10c04e2338a9a84f686bf73c46fc7823c1bffb4fc1c6d45f"
 MC_SHA256_ARM64="4c970b9da5a88b203ec685e025f728b6cf9cf5650baca60f55b57974fd013eb6"
@@ -79,9 +78,6 @@ Optional Environment Variables:
   BACKUP_S3_REGION       S3 region (default: us-east-1)
   BACKUP_S3_PREFIX       S3 object prefix/folder (default: $DOMAIN)
   RETENTION_DAYS         Local backup retention in days (default: 7)
-  PG_MAJOR               PostgreSQL client major version: 14|15|16|17|18|19 (default: 16)
-  POSTGRES_DRILL_IMAGE   Docker image for ephemeral restore drill (default: postgres:16.4-alpine;
-                         override e.g. postgres:17-alpine, postgres:18-alpine, or matching PG 19 tag)
 
 Examples:
   # Standalone mode:
