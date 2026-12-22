@@ -5,7 +5,7 @@
 ## 安装
 
 ```bash
-helm install postgresql ./deploy/helm/postgresql \
+helm install postgresql <path-to-artifacts>/oci/charts/open-platform/standalone/postgresql \
   --set auth.password=your-secure-password \
   --set persistence.size=10Gi
 ```
@@ -13,10 +13,10 @@ helm install postgresql ./deploy/helm/postgresql \
 ## 启用 stunnel sidecar
 
 ```bash
-helm install postgresql ./deploy/helm/postgresql \
+helm install postgresql <path-to-artifacts>/oci/charts/open-platform/standalone/postgresql \
   --set auth.password=your-secure-password \
   --set stunnel.enabled=true \
   --set stunnel.certificatesSecret=stunnel-certs
 ```
 
-默认配置详见 `deploy/helm/postgresql/values.yaml`。
+默认配置详见 `cloud-neutral-infra/artifacts (oci/charts/open-platform/standalone/postgresql)/values.yaml`。
