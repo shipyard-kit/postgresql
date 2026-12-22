@@ -111,17 +111,9 @@ deploy-docker:
 	@echo "   cd deploy/docker && docker-compose ps"
 
 deploy-helm:
-	@echo "🚀 Deploying with Helm..."
-	@if ! command -v helm &> /dev/null; then \
-		echo "❌ Helm not found. Please install Helm first."; \
-		exit 1; \
-	fi
-	helm upgrade --install postgresql ./deploy/helm/postgresql \
-		--set image.repository=$(POSTGRES_IMAGE_NAME) \
-		--set image.tag=$(POSTGRES_IMAGE_TAG) \
-		--create-namespace
-	@echo "✅ PostgreSQL deployed via Helm. Check status with:"
-	@echo "   kubectl get pods -l app.kubernetes.io/name=postgresql"
+	@echo "ℹ️  PostgreSQL Helm chart has moved to cloud-neutral-infra/artifacts (oci/charts/open-platform/standalone/postgresql)."
+	@echo "   Use the standalone chart from cloud-neutral-infra/artifacts to deploy with Helm."
+	@exit 1
 
 # Automation & Tests
 init:

@@ -36,7 +36,7 @@ class PipelineAuthBoundary(unittest.TestCase):
                     self.assertFalse(event_condition(step['if'], 'pull_request'), step['name'])
                     for event in ('push', 'workflow_dispatch', 'workflow_call'):
                         self.assertTrue(event_condition(step['if'], event), (step['name'], event))
-        self.assertEqual(seen, 3)
+        self.assertEqual(seen, 2)
 
     def test_pr_builds_images_without_publishing_them(self):
         job = self.workflow['jobs']['build-and-push-images']
@@ -45,14 +45,6 @@ class PipelineAuthBoundary(unittest.TestCase):
         self.assertEqual(len(builds), 1)
         self.assertFalse(event_condition(builds[0]['with']['push'], 'pull_request'))
         self.assertTrue(event_condition(builds[0]['with']['push'], 'push'))
-
-    def test_pr_packages_chart_locally_and_never_pushes_it(self):
-        job = self.workflow['jobs']['build-and-push-chart']
-        package = next(s for s in job['steps'] if s['name'] == 'Package Chart (pull request validation)')
-        publish = next(s for s in job['steps'] if s['name'] == 'Package And Push Chart')
-        self.assertTrue(event_condition(package['if'], 'pull_request'))
-        self.assertFalse(event_condition(publish['if'], 'pull_request'))
-        self.assertTrue(event_condition(publish['if'], 'push'))
 
 
 if __name__ == '__main__':
