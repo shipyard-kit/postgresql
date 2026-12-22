@@ -1,8 +1,13 @@
 # ---------------------------------------------------------
 # Version Definitions
+# Supported PG_MAJOR values: 17 (default), 18, 19
+# Verified Docker Hub base tags (2026-12-19):
+#   17 -> 17.12-bookworm (alias 17-bookworm)
+#   18 -> 18.7-bookworm  (alias 18-bookworm)
+#   19 -> 19.0-bookworm  (alias 19-bookworm, GA)
 # ---------------------------------------------------------
-ARG PG_MAJOR=16
-ARG PG_VERSION=16.4
+ARG PG_MAJOR=17
+ARG PG_VERSION=17.12
 
 # ---------------------------------------------------------
 # Stage 1 — Build Extensions
@@ -10,8 +15,11 @@ ARG PG_VERSION=16.4
 FROM postgres:${PG_MAJOR}-bookworm AS builder
 ARG PG_MAJOR
 ARG PG_JIEBA_VERSION=v2.0.1
-ARG PG_VECTOR_VERSION=v0.8.1
-ARG PGMQ_VERSION=v1.8.0
+ARG PG_VECTOR_VERSION=v1.0.0
+ARG PGMQ_VERSION=v1.13.2
+# Set INSTALL_PG_JIEBA=false to skip pg_jieba (e.g. for PG19 builds until
+# upstream jaiminpan/pg_jieba is verified against PostgreSQL 19 headers).
+ARG INSTALL_PG_JIEBA=true
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -27,20 +35,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # ---------------------------------------------------------
-# Build pg_jieba
+# Build pg_jieba (optional, controlled by INSTALL_PG_JIEBA)
 # ---------------------------------------------------------
-RUN tmp=$(mktemp -d) && \
-    git clone --branch "${PG_JIEBA_VERSION}" \
-    https://github.com/jaiminpan/pg_jieba.git "$tmp/pg_jieba" && \
-    cd "$tmp/pg_jieba" && \
-    git submodule update --init --recursive || true && \
-    ln -s "$tmp/pg_jieba/third_party/cppjieba" "$tmp/pg_jieba/cppjieba" && \
-    cmake -S "$tmp/pg_jieba" \
-    -B "$tmp/pg_jieba/build" \
-    -DPostgreSQL_TYPE_INCLUDE_DIR=/usr/include/postgresql/${PG_MAJOR}/server && \
-    cmake --build "$tmp/pg_jieba/build" --config Release -- -j"$(nproc)" && \
-    cmake --install "$tmp/pg_jieba/build" && \
-    rm -rf "$tmp"
+RUN mkdir -p "/usr/share/postgresql/${PG_MAJOR}/tsearch_data" && \
+    if [ "${INSTALL_PG_JIEBA}" = "true" ]; then \
+      tmp=$(mktemp -d) && \
+      git clone --branch "${PG_JIEBA_VERSION}" \
+      https://github.com/jaiminpan/pg_jieba.git "$tmp/pg_jieba" && \
+      cd "$tmp/pg_jieba" && \
+      git submodule update --init --recursive || true && \
+      ln -s "$tmp/pg_jieba/third_party/cppjieba" "$tmp/pg_jieba/cppjieba" && \
+      cmake -S "$tmp/pg_jieba" \
+      -B "$tmp/pg_jieba/build" \
+      -DPostgreSQL_TYPE_INCLUDE_DIR=/usr/include/postgresql/${PG_MAJOR}/server && \
+      cmake --build "$tmp/pg_jieba/build" --config Release -- -j"$(nproc)" && \
+      cmake --install "$tmp/pg_jieba/build" && \
+      rm -rf "$tmp"; \
+    else \
+      echo "Skipping pg_jieba build (INSTALL_PG_JIEBA=${INSTALL_PG_JIEBA}) for PostgreSQL ${PG_MAJOR}"; \
+    fi
 
 # ---------------------------------------------------------
 # Build pgmq
@@ -69,9 +82,18 @@ FROM postgres:${PG_MAJOR}-bookworm
 
 ARG PG_MAJOR
 ARG PG_VERSION
+ARG INSTALL_PG_JIEBA=true
+
+# pg_stat_statements is part of PostgreSQL's contrib package.  pg_net is a
+# Supabase-specific extension and is intentionally not installed here: adding
+# it would make this generic image Debian-dependent and would not provide the
+# Supabase API/runtime that consumes it.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    postgresql-contrib-${PG_MAJOR} \
+    && rm -rf /var/lib/apt/lists/*
 
 LABEL maintainer="Cloud-Neutral Toolkit" \
-    description="PostgreSQL ${PG_VERSION} + pgvector + pg_jieba + pgmq (Debian 12 Bookworm Base)"
+    description="PostgreSQL ${PG_VERSION} + pgvector + pgmq (optional pg_jieba=${INSTALL_PG_JIEBA}) (Debian 12 Bookworm Base)"
 
 # Copy .so + extension files from builder
 COPY --from=builder /usr/lib/postgresql/${PG_MAJOR}/lib/ /usr/lib/postgresql/${PG_MAJOR}/lib/

@@ -20,8 +20,10 @@ docker-compose up -d
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cloud-neutral-toolkit/postgresql.svc.plus/main/scripts/init_vhost.sh \
-  | bash -s -- 16 db.example.com
+  | bash -s -- 17 db.example.com
 ```
+
+> 支持 PostgreSQL `14`–`19`（推荐 PG 17；如需 PG 18 / PG 19 可将参数改为 `18` 或 `19`）。PG 19 镜像中 `pg_jieba` 默认关闭（因上游 `v2.0.1` 未验证 PG 19）。
 
 该模式默认通过 stunnel 提供 `443` 端口的 TLS 数据库入口。
 
