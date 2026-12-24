@@ -28,6 +28,12 @@ logs/
 *.dump
 backups/
 !deploy/docker/init-scripts/*.sql
+!mcp/sql/*.sql
+!scripts/diagnostics/*.sql
+
+# Python bytecode
+__pycache__/
+*.pyc
 
 # IDE
 .vscode/
