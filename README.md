@@ -146,8 +146,10 @@ GitHub Actions 工作流 (`.github/workflows/ci-pipeline.yaml` / `pipeline.yaml`
 | Redis | **hstore + UNLOGGED** | 高速键值缓存 |
 
 ### 🛠️ 技术栈
-- **PostgreSQL**: 16/17/18 (PGDG)
-- **扩展**: pgvector, pg_jieba, pgmq, pg_cron, pg_trgm
+- **PostgreSQL**: 17 / 18 / 19 (PGDG Bookworm)
+- **扩展**: pgvector (`v1.0.0`), pg_jieba (`v2.0.1`, optional via `INSTALL_PG_JIEBA`), pgmq (`v1.13.2`), pg_stat_statements, pg_trgm
+- **备份加密**: `age` 非对称流式加密 + Vault KV 读写分离 ([`docs/operations/encrypted-s3-backup-vault.md`](docs/operations/encrypted-s3-backup-vault.md))
+- **只读 DBA MCP & 慢查询诊断**: `dba_mcp_ro` + Crystal DBA `postgres-mcp --access-mode=restricted` ([`mcp/README.md`](mcp/README.md))、[`scripts/diagnostics/README.md`](scripts/diagnostics/README.md)、[`monitoring/prometheus/`](monitoring/prometheus/)
 - **TLS 隧道**: stunnel4
 - **证书管理**: Caddy (ACME) 或自签名
 - **容器编排**: Docker Compose 或 Kubernetes/Helm

@@ -1,0 +1,116 @@
+# Example Kubernetes ExternalSecret + CronJob for Encrypted S3 PostgreSQL Backups.
+# Security highlights:
+#   - Syncs ONLY `backup-encryption-public` (`age_public_recipient`) into the cluster.
+#   - NEVER syncs `backup-encryption-private` into Kubernetes Secrets or CronJob pods.
+#   - Runs non-root (`runAsUser: 999`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`).
+#   - Pin `ghcr.io/shipyard-kit/postgresql` by immutable digest matching your server major (PG17/18/19).
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: postgresql-backup-public-recipient
+  namespace: postgresql-prod
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault-backend
+    kind: ClusterSecretStore
+  target:
+    name: postgresql-backup-public-recipient
+    creationPolicy: Owner
+  data:
+    - secretKey: age_public_recipient
+      remoteRef:
+        key: prod/database/postgresql/backup-encryption-public
+        property: age_public_recipient
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgresql-encrypted-s3-backup
+  namespace: postgresql-prod
+spec:
+  schedule: "15 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: encrypted-backup
+              # Replace tag/digest with the matching PG17, PG18 (-pg18), or PG19 (-pg19) image digest
+              image: ghcr.io/shipyard-kit/postgresql:<pinned-tag>@sha256:<pinned-digest>
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              command:
+                - /bin/bash
+                - -ec
+                - /scripts/backup-s3-encrypted.sh --mode dumpall
+              env:
+                - name: PGHOST
+                  value: postgresql-postgresql.postgresql-prod.svc.cluster.local
+                - name: PGPORT
+                  value: "5432"
+                - name: PGUSER
+                  value: postgres
+                - name: PGSSLMODE
+                  value: require
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgresql-credentials
+                      key: postgres-password
+                - name: AGE_PUBLIC_RECIPIENT
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgresql-backup-public-recipient
+                      key: age_public_recipient
+                - name: BACKUP_S3_BUCKET
+                  value: "<your-backup-bucket>"
+                - name: BACKUP_S3_PREFIX
+                  value: "prod/postgresql"
+                - name: BACKUP_S3_ENDPOINT
+                  value: "https://<s3-or-r2-endpoint>"
+                - name: S3_SSE_MODE
+                  value: "AES256"
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgresql-backup-s3
+                      key: access_key_id
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgresql-backup-s3
+                      key: secret_access_key
+              volumeMounts:
+                - name: backup-scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: backup-scripts
+              configMap:
+                name: postgresql-encrypted-backup-scripts
+                defaultMode: 0555
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 2Gi

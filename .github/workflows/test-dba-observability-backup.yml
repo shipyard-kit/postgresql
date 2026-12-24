@@ -1,0 +1,191 @@
+name: Test DBA Observability & Encrypted Backup
+
+on:
+  pull_request:
+    paths:
+      - 'mcp/**'
+      - 'scripts/diagnostics/**'
+      - 'scripts/backup/**'
+      - 'monitoring/**'
+      - 'tests/test_encrypted_backup_roundtrip.sh'
+      - 'tests/test_ci_auth_boundary.py'
+      - '.github/workflows/ci-pipeline.yml'
+      - '.github/workflows/test-dba-observability-backup.yml'
+  push:
+    branches: [ "main" ]
+    paths:
+      - 'mcp/**'
+      - 'scripts/diagnostics/**'
+      - 'scripts/backup/**'
+      - 'monitoring/**'
+      - 'tests/test_encrypted_backup_roundtrip.sh'
+      - '.github/workflows/test-dba-observability-backup.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-crypto-roundtrip:
+    name: ShellCheck, YAML, Auth Boundary & Age Round-Trip
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install age and PyYAML
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age python3-yaml
+
+      - name: ShellCheck & Bash Syntax Validation
+        run: |
+          shellcheck \
+            scripts/diagnostics/run-diagnostics.sh \
+            scripts/backup/backup-s3-encrypted.sh \
+            scripts/backup/restore-s3-encrypted.sh \
+            tests/test_encrypted_backup_roundtrip.sh
+          bash -n scripts/diagnostics/run-diagnostics.sh
+          bash -n scripts/backup/backup-s3-encrypted.sh
+          bash -n scripts/backup/restore-s3-encrypted.sh
+          bash -n tests/test_encrypted_backup_roundtrip.sh
+
+      - name: Validate YAML & JSON Configs
+        run: |
+          python3 - << 'PY'
+          import json
+          from pathlib import Path
+          import yaml
+
+          for p in [
+              Path("monitoring/prometheus/postgres_exporter_queries.yaml"),
+              Path("monitoring/prometheus/postgresql-alerts.yaml"),
+              Path("scripts/backup/k8s-cronjob-encrypted-backup.example.yaml"),
+          ]:
+              docs = list(yaml.safe_load_all(p.read_text()))
+              assert docs and all(d is not None for d in docs), f"Empty YAML in {p}"
+              print(f"YAML OK: {p} ({len(docs)} doc(s))")
+
+          json_path = Path("mcp/config/postgres-mcp.claude-cursor.json.example")
+          data = json.loads(json_path.read_text())
+          assert "--access-mode=restricted" in data["mcpServers"]["postgres-dba-ro"]["args"]
+          print(f"JSON OK: {json_path}")
+          PY
+
+      - name: Verify CI Auth Boundary Contract
+        run: python3 tests/test_ci_auth_boundary.py
+
+      - name: Run Encrypted Backup Round-Trip Tests (age + openssl-cms)
+        run: bash tests/test_encrypted_backup_roundtrip.sh
+
+  pg-matrix-sql-verification:
+    name: SQL Diagnostics & Read-Only MCP Verification (PG ${{ matrix.pg_major }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pg_major: ["17", "18", "19"]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install PyYAML and age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age python3-yaml
+
+      - name: Start Ephemeral PostgreSQL ${{ matrix.pg_major }} with pg_stat_statements
+        run: |
+          docker run -d \
+            --name "pg-verify-${{ matrix.pg_major }}" \
+            -e POSTGRES_PASSWORD=ci_ephemeral_test_pw \
+            -e POSTGRES_DB=appdb \
+            -p 127.0.0.1:15432:5432 \
+            "postgres:${{ matrix.pg_major }}-bookworm" \
+            -c shared_preload_libraries=pg_stat_statements \
+            -c password_encryption=scram-sha-256 \
+            -c pg_stat_statements.track=all
+
+          for _ in $(seq 1 30); do
+            if docker exec "pg-verify-${{ matrix.pg_major }}" pg_isready -U postgres -d appdb >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "pg-verify-${{ matrix.pg_major }}" pg_isready -U postgres -d appdb
+
+      - name: Bootstrap dba_mcp_ro, Diagnostic Views & Sample Schema
+        run: |
+          CTR="pg-verify-${{ matrix.pg_major }}"
+          docker exec -i "$CTR" psql -X -v ON_ERROR_STOP=1 -U postgres -d appdb \
+            -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"
+          docker exec -i "$CTR" psql -X -v ON_ERROR_STOP=1 -U postgres -d appdb \
+            < scripts/diagnostics/00-install-diagnostic-views.sql
+          docker exec -i "$CTR" psql -X -v ON_ERROR_STOP=1 -U postgres -d appdb \
+            < mcp/sql/01-bootstrap-dba-mcp-ro.sql
+          docker exec -i "$CTR" psql -X -v ON_ERROR_STOP=1 -U postgres -d appdb \
+            -c "ALTER ROLE dba_mcp_ro WITH PASSWORD 'ci_ephemeral_ro_pw';"
+          docker exec -i "$CTR" psql -X -v ON_ERROR_STOP=1 -U postgres -d appdb \
+            < mcp/sql/02-verify-dba-mcp-ro.sql
+
+          # Seed parent/child tables with one indexed FK and one unindexed FK
+          docker exec -i "$CTR" psql -X -v ON_ERROR_STOP=1 -U postgres -d appdb << 'SQL'
+          CREATE TABLE parent_items (id BIGINT PRIMARY KEY, label TEXT);
+          CREATE TABLE child_indexed (
+            id BIGINT PRIMARY KEY,
+            parent_id BIGINT NOT NULL REFERENCES parent_items(id)
+          );
+          CREATE INDEX idx_child_indexed_parent ON child_indexed(parent_id);
+          CREATE TABLE child_unindexed (
+            id BIGINT PRIMARY KEY,
+            parent_id BIGINT NOT NULL REFERENCES parent_items(id)
+          );
+          INSERT INTO parent_items VALUES (1, 'alpha');
+          INSERT INTO child_indexed VALUES (10, 1);
+          INSERT INTO child_unindexed VALUES (20, 1);
+          ANALYZE;
+          SQL
+
+      - name: Verify dba_mcp_ro Allow & Deny Boundaries + Health Report
+        run: |
+          CTR="pg-verify-${{ matrix.pg_major }}"
+
+          # Allow: query diagnostic views and run standalone health report as dba_mcp_ro
+          docker exec -e PGPASSWORD=ci_ephemeral_ro_pw -i "$CTR" \
+            psql -X -v ON_ERROR_STOP=1 -U dba_mcp_ro -d appdb \
+            < scripts/diagnostics/pg_health_report.sql
+
+          MISSING_FK="$(docker exec -e PGPASSWORD=ci_ephemeral_ro_pw -i "$CTR" \
+            psql -X -v ON_ERROR_STOP=1 -t -A -U dba_mcp_ro -d appdb \
+            -c "SELECT table_name FROM dba_diag.v_missing_fk_indexes;")"
+          echo "Detected missing FK table: ${MISSING_FK}"
+          test "${MISSING_FK}" = "child_unindexed"
+
+          # Verify every custom query in postgres_exporter_queries.yaml executes cleanly
+          python3 - << 'PY' | docker exec -e PGPASSWORD=ci_ephemeral_ro_pw -i "$CTR" psql -X -v ON_ERROR_STOP=1 -U dba_mcp_ro -d appdb
+          import yaml
+          from pathlib import Path
+          cfg = yaml.safe_load(Path("monitoring/prometheus/postgres_exporter_queries.yaml").read_text())
+          for name, spec in cfg.items():
+              print(f"-- exporter query: {name}")
+              print(spec["query"].strip().rstrip(";") + ";")
+          PY
+
+          # Deny: dba_mcp_ro must NOT be able to create tables or read business tables
+          if docker exec -e PGPASSWORD=ci_ephemeral_ro_pw -i "$CTR" \
+            psql -X -v ON_ERROR_STOP=1 -U dba_mcp_ro -d appdb \
+            -c "CREATE TABLE should_fail(id int);" >/dev/null 2>&1; then
+            echo "ERROR: dba_mcp_ro was allowed to CREATE TABLE!" >&2
+            exit 1
+          fi
+          if docker exec -e PGPASSWORD=ci_ephemeral_ro_pw -i "$CTR" \
+            psql -X -v ON_ERROR_STOP=1 -U dba_mcp_ro -d appdb \
+            -c "SELECT * FROM parent_items;" >/dev/null 2>&1; then
+            echo "ERROR: dba_mcp_ro was allowed to read business table parent_items!" >&2
+            exit 1
+          fi
+          echo "PASS: PG${{ matrix.pg_major }} allow/deny and exporter SQL checks succeeded."
+
+      - name: Cleanup Ephemeral Container
+        if: always()
+        run: docker rm -f "pg-verify-${{ matrix.pg_major }}" >/dev/null 2>&1 || true

@@ -1,0 +1,227 @@
+# Custom queries for prometheuscommunity/postgres_exporter (v0.16+ / v0.19+)
+# Compatible with PostgreSQL 17, 18, and 19.
+#
+# Usage:
+#   postgres_exporter --extend.query-path=/etc/postgres_exporter/postgres_exporter_queries.yaml
+#
+# Notes:
+#   - Uses PG17+ `pg_stat_checkpointer` (never legacy `pg_stat_bgwriter.checkpoints_*`).
+#   - Requires `pg_monitor` / `pg_read_all_stats` on the exporter role (never superuser).
+#   - `pg_stat_statements_top_slow` requires `pg_stat_statements` extension enabled.
+
+pg_stat_checkpointer_custom:
+  master: true
+  query: |
+    SELECT
+      num_timed AS checkpoints_timed,
+      num_requested AS checkpoints_requested,
+      write_time AS write_time_ms,
+      sync_time AS sync_time_ms,
+      buffers_written
+    FROM pg_stat_checkpointer;
+  metrics:
+    - checkpoints_timed:
+        usage: "COUNTER"
+        description: "Number of scheduled checkpoints performed (PG17+ pg_stat_checkpointer)"
+    - checkpoints_requested:
+        usage: "COUNTER"
+        description: "Number of requested checkpoints performed (PG17+ pg_stat_checkpointer)"
+    - write_time_ms:
+        usage: "COUNTER"
+        description: "Total time spent writing files to disk during checkpoints (ms)"
+    - sync_time_ms:
+        usage: "COUNTER"
+        description: "Total time spent synchronizing files to disk during checkpoints (ms)"
+    - buffers_written:
+        usage: "COUNTER"
+        description: "Number of buffers written during checkpoints and restartpoints"
+
+pg_advisory_locks_activity:
+  master: true
+  query: |
+    SELECT
+      COALESCE(d.datname, 'cluster') AS datname,
+      COUNT(*) FILTER (WHERE l.locktype = 'advisory' AND l.granted) AS advisory_granted,
+      COUNT(*) FILTER (WHERE l.locktype = 'advisory' AND NOT l.granted) AS advisory_waiting,
+      COUNT(*) FILTER (WHERE NOT l.granted) AS total_waiting
+    FROM pg_locks AS l
+    LEFT JOIN pg_database AS d ON d.oid = l.database
+    GROUP BY COALESCE(d.datname, 'cluster');
+  metrics:
+    - datname:
+        usage: "LABEL"
+        description: "Database name"
+    - advisory_granted:
+        usage: "GAUGE"
+        description: "Currently granted advisory locks"
+    - advisory_waiting:
+        usage: "GAUGE"
+        description: "Currently waiting (blocked) advisory locks"
+    - total_waiting:
+        usage: "GAUGE"
+        description: "Total waiting locks across all lock types"
+
+pg_long_transactions:
+  master: true
+  query: |
+    SELECT
+      COALESCE(datname, 'cluster') AS datname,
+      COALESCE(
+        MAX(EXTRACT(EPOCH FROM (CLOCK_TIMESTAMP() - xact_start))) FILTER (
+          WHERE pid != PG_BACKEND_PID() AND xact_start IS NOT NULL
+        ),
+        0
+      ) AS max_xact_age_seconds,
+      COUNT(*) FILTER (
+        WHERE pid != PG_BACKEND_PID() AND state = 'idle in transaction'
+      ) AS idle_in_transaction_count,
+      COUNT(*) FILTER (
+        WHERE pid != PG_BACKEND_PID() AND CARDINALITY(PG_BLOCKING_PIDS(pid)) > 0
+      ) AS blocked_sessions_count
+    FROM pg_stat_activity
+    GROUP BY COALESCE(datname, 'cluster');
+  metrics:
+    - datname:
+        usage: "LABEL"
+        description: "Database name"
+    - max_xact_age_seconds:
+        usage: "GAUGE"
+        description: "Age in seconds of the oldest active transaction"
+    - idle_in_transaction_count:
+        usage: "GAUGE"
+        description: "Number of sessions currently idle in transaction"
+    - blocked_sessions_count:
+        usage: "GAUGE"
+        description: "Number of sessions currently blocked on locks"
+
+pg_index_health:
+  query: |
+    WITH fk_missing AS (
+      SELECT COUNT(*) AS missing_fk_count
+      FROM pg_constraint AS con
+      INNER JOIN pg_namespace AS n ON n.oid = con.connamespace
+      WHERE con.contype = 'f'
+        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+        AND NOT EXISTS (
+          SELECT 1
+          FROM pg_index AS idx
+          WHERE idx.indrelid = con.conrelid
+            AND idx.indisvalid
+            AND idx.indisready
+            AND idx.indpred IS NULL
+            AND (STRING_TO_ARRAY(idx.indkey::TEXT, ' ')::SMALLINT[])[1:ARRAY_LENGTH(con.conkey, 1)] = con.conkey
+        )
+    )
+    SELECT
+      CURRENT_DATABASE() AS datname,
+      COUNT(*) FILTER (WHERE NOT i.indisvalid) AS invalid_indexes_count,
+      COUNT(*) FILTER (
+        WHERE i.indisvalid
+          AND COALESCE(s.idx_scan, 0) = 0
+          AND NOT i.indisunique
+          AND NOT i.indisprimary
+      ) AS unused_indexes_count,
+      COALESCE(
+        SUM(PG_RELATION_SIZE(c.oid)) FILTER (
+          WHERE i.indisvalid
+            AND COALESCE(s.idx_scan, 0) = 0
+            AND NOT i.indisunique
+            AND NOT i.indisprimary
+        ),
+        0
+      ) AS unused_indexes_bytes,
+      (SELECT missing_fk_count FROM fk_missing) AS missing_fk_indexes_count
+    FROM pg_index AS i
+    INNER JOIN pg_class AS c ON c.oid = i.indexrelid
+    INNER JOIN pg_namespace AS n ON n.oid = c.relnamespace
+    LEFT JOIN pg_stat_user_indexes AS s ON s.indexrelid = c.oid
+    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast');
+  metrics:
+    - datname:
+        usage: "LABEL"
+        description: "Database name"
+    - invalid_indexes_count:
+        usage: "GAUGE"
+        description: "Number of invalid indexes (NOT indisvalid)"
+    - unused_indexes_count:
+        usage: "GAUGE"
+        description: "Number of non-unique, non-primary indexes with idx_scan = 0"
+    - unused_indexes_bytes:
+        usage: "GAUGE"
+        description: "Total disk bytes consumed by unused indexes"
+    - missing_fk_indexes_count:
+        usage: "GAUGE"
+        description: "Number of foreign key constraints without a covering leading index"
+
+pg_table_bloat_ratio:
+  query: |
+    SELECT
+      CURRENT_DATABASE() AS datname,
+      schemaname AS schema_name,
+      relname AS table_name,
+      n_dead_tup AS dead_tuples,
+      COALESCE(
+        n_dead_tup::DOUBLE PRECISION / NULLIF(n_live_tup + n_dead_tup, 0),
+        0
+      ) AS dead_tuple_ratio,
+      PG_TOTAL_RELATION_SIZE(relid) AS table_bytes
+    FROM pg_stat_user_tables
+    WHERE PG_TOTAL_RELATION_SIZE(relid) >= 10485760;
+  metrics:
+    - datname:
+        usage: "LABEL"
+        description: "Database name"
+    - schema_name:
+        usage: "LABEL"
+        description: "Schema name"
+    - table_name:
+        usage: "LABEL"
+        description: "Table name"
+    - dead_tuples:
+        usage: "GAUGE"
+        description: "Estimated dead tuple count"
+    - dead_tuple_ratio:
+        usage: "GAUGE"
+        description: "Ratio of dead tuples to total live+dead tuples (0..1)"
+    - table_bytes:
+        usage: "GAUGE"
+        description: "Total relation size including indexes and TOAST (bytes)"
+
+pg_stat_statements_top_slow:
+  master: true
+  query: |
+    SELECT
+      COALESCE(d.datname, 'unknown') AS datname,
+      s.queryid::TEXT AS queryid,
+      s.calls,
+      s.total_exec_time AS total_exec_time_ms,
+      s.mean_exec_time AS mean_exec_time_ms,
+      s.shared_blks_read,
+      s.shared_blks_hit
+    FROM pg_stat_statements AS s
+    LEFT JOIN pg_database AS d ON d.oid = s.dbid
+    WHERE s.calls >= 5
+    ORDER BY s.total_exec_time DESC
+    LIMIT 20;
+  metrics:
+    - datname:
+        usage: "LABEL"
+        description: "Database name"
+    - queryid:
+        usage: "LABEL"
+        description: "Normalized pg_stat_statements queryid"
+    - calls:
+        usage: "COUNTER"
+        description: "Total executions for this queryid"
+    - total_exec_time_ms:
+        usage: "COUNTER"
+        description: "Cumulative execution time in milliseconds"
+    - mean_exec_time_ms:
+        usage: "GAUGE"
+        description: "Mean execution time in milliseconds"
+    - shared_blks_read:
+        usage: "COUNTER"
+        description: "Shared blocks read from OS cache / disk"
+    - shared_blks_hit:
+        usage: "COUNTER"
+        description: "Shared blocks hit in PostgreSQL shared_buffers"

@@ -1,0 +1,13 @@
+# Codex / CLI MCP configuration example for strictly read-only DBA diagnostics
+# Uses Crystal DBA `postgres-mcp` in `--access-mode=restricted` mode.
+# Never embed real credentials here; export POSTGRES_DBA_MCP_URI in your shell
+# (sourced from Vault / 1Password / Kubernetes port-forward + ephemeral secret).
+#
+# Example URI shape (placeholder only):
+#   export POSTGRES_DBA_MCP_URI="postgresql://dba_mcp_ro:<runtime-secret>@127.0.0.1:15432/postgres?sslmode=verify-full&application_name=dba_mcp_ro"
+
+[mcp_servers.postgres-dba-ro]
+command = "uvx"
+args = ["postgres-mcp", "--access-mode=restricted"]
+env_vars = ["DATABASE_URI"]
+startup_timeout_ms = 20000

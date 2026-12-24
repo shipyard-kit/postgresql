@@ -1,0 +1,140 @@
+# Prometheus / VictoriaMetrics alerting rules for PostgreSQL 17, 18, and 19.
+# Compatible with prometheuscommunity/postgres_exporter + postgres_exporter_queries.yaml.
+groups:
+  - name: postgresql-dba-observability
+    interval: 30s
+    rules:
+      - alert: PostgreSQLAdvisoryLockWaitPileup
+        expr: pg_advisory_locks_activity_advisory_waiting > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: postgresql
+        annotations:
+          summary: "Sustained advisory lock waits on {{ $labels.datname }}"
+          description: "{{ $value }} sessions have been waiting on advisory locks in {{ $labels.datname }} for >2m. Inspect dba_diag.v_locks_and_long_tx."
+
+      - alert: PostgreSQLAdvisoryLockWaitCritical
+        expr: pg_advisory_locks_activity_advisory_waiting >= 5
+        for: 1m
+        labels:
+          severity: critical
+          component: postgresql
+        annotations:
+          summary: "Advisory lock pileup (>=5 waiting) on {{ $labels.datname }}"
+          description: "{{ $value }} sessions are queued on advisory locks in {{ $labels.datname }}. Check migration/background-worker contention immediately."
+
+      - alert: PostgreSQLLowBufferCacheHitRatio
+        expr: |
+          (
+            rate(pg_stat_database_blks_hit{datname!~"template.*"}[10m])
+            /
+            clamp_min(
+              rate(pg_stat_database_blks_hit{datname!~"template.*"}[10m])
+              + rate(pg_stat_database_blks_read{datname!~"template.*"}[10m]),
+              1
+            )
+          ) < 0.95
+          and
+          rate(pg_stat_database_blks_read{datname!~"template.*"}[10m]) > 50
+        for: 10m
+        labels:
+          severity: warning
+          component: postgresql
+        annotations:
+          summary: "Buffer cache hit ratio below 95% on {{ $labels.datname }}"
+          description: "Cache hit ratio is {{ $value | humanizePercentage }} on {{ $labels.datname }}. Check dba_diag.v_cache_hit_ratio and dba_diag.v_top_slow_queries for disk-read hog queries before resizing shared_buffers."
+
+      - alert: PostgreSQLSlowQueryMeanLatencySpike
+        expr: pg_stat_statements_top_slow_mean_exec_time_ms > 500
+        for: 5m
+        labels:
+          severity: warning
+          component: postgresql
+        annotations:
+          summary: "Slow query mean latency >500ms (queryid={{ $labels.queryid }}, db={{ $labels.datname }})"
+          description: "Query {{ $labels.queryid }} on {{ $labels.datname }} has mean execution time {{ $value }}ms. Run scripts/diagnostics/run-diagnostics.sh to inspect execution stats."
+
+      - alert: PostgreSQLSlowQueryMeanLatencyCritical
+        expr: pg_stat_statements_top_slow_mean_exec_time_ms > 2000
+        for: 5m
+        labels:
+          severity: critical
+          component: postgresql
+        annotations:
+          summary: "Critical slow query mean latency >2000ms (queryid={{ $labels.queryid }}, db={{ $labels.datname }})"
+          description: "Query {{ $labels.queryid }} on {{ $labels.datname }} averages {{ $value }}ms per call."
+
+      - alert: PostgreSQLDiskReadHogQuery
+        expr: rate(pg_stat_statements_top_slow_shared_blks_read[5m]) > 1000
+        for: 10m
+        labels:
+          severity: warning
+          component: postgresql
+        annotations:
+          summary: "High disk-read query (>1000 blocks/s) on {{ $labels.datname }}"
+          description: "Query {{ $labels.queryid }} on {{ $labels.datname }} is reading {{ $value | printf \"%.0f\" }} blocks/s from disk (potential unbounded full-table scan)."
+
+      - alert: PostgreSQLInvalidIndexDetected
+        expr: pg_index_health_invalid_indexes_count > 0
+        for: 15m
+        labels:
+          severity: warning
+          component: postgresql
+        annotations:
+          summary: "Invalid PostgreSQL index detected on {{ $labels.datname }}"
+          description: "{{ $value }} invalid index(es) exist in {{ $labels.datname }} (likely from an aborted CREATE INDEX CONCURRENTLY). Inspect dba_diag.v_unused_and_invalid_indexes."
+
+      - alert: PostgreSQLHighTableBloatRatio
+        expr: |
+          pg_table_bloat_ratio_dead_tuple_ratio > 0.25
+          and
+          pg_table_bloat_ratio_table_bytes > 52428800
+        for: 30m
+        labels:
+          severity: warning
+          component: postgresql
+        annotations:
+          summary: "High dead-tuple bloat (>25%) on {{ $labels.schema_name }}.{{ $labels.table_name }}"
+          description: "Table {{ $labels.schema_name }}.{{ $labels.table_name }} in {{ $labels.datname }} has {{ $value | humanizePercentage }} dead tuples (>50MB). Check autovacuum settings and long-running transactions."
+
+      - alert: PostgreSQLLongRunningTransaction
+        expr: pg_long_transactions_max_xact_age_seconds > 300
+        for: 2m
+        labels:
+          severity: warning
+          component: postgresql
+        annotations:
+          summary: "Long-running transaction (>5m) on {{ $labels.datname }}"
+          description: "Oldest active transaction on {{ $labels.datname }} has been open for {{ $value | printf \"%.0f\" }}s, risking autovacuum horizon holdback and bloat."
+
+      - alert: PostgreSQLCheckpointerRequestedRatioHigh
+        expr: |
+          (
+            rate(pg_stat_checkpointer_custom_checkpoints_requested[30m])
+            /
+            clamp_min(
+              rate(pg_stat_checkpointer_custom_checkpoints_timed[30m])
+              + rate(pg_stat_checkpointer_custom_checkpoints_requested[30m]),
+              0.001
+            )
+          ) > 0.5
+          and
+          increase(pg_stat_checkpointer_custom_checkpoints_requested[30m]) >= 3
+        for: 15m
+        labels:
+          severity: warning
+          component: postgresql
+        annotations:
+          summary: "Checkpointer requested ratio >50% (PG17+ pg_stat_checkpointer)"
+          description: "More than half of checkpoints in the last 30m were WAL-pressure requested rather than timed. Consider raising max_wal_size."
+
+      - alert: PostgreSQLMissingForeignKeyIndexes
+        expr: pg_index_health_missing_fk_indexes_count > 0
+        for: 1h
+        labels:
+          severity: info
+          component: postgresql
+        annotations:
+          summary: "Unindexed foreign key(s) detected on {{ $labels.datname }}"
+          description: "{{ $value }} foreign key constraint(s) in {{ $labels.datname }} lack a covering leading index. Inspect dba_diag.v_missing_fk_indexes."
