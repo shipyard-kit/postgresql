@@ -106,13 +106,19 @@ jobs:
             -c password_encryption=scram-sha-256 \
             -c pg_stat_statements.track=all
 
-          for _ in $(seq 1 30); do
-            if docker exec "pg-verify-${{ matrix.pg_major }}" pg_isready -U postgres -d appdb >/dev/null 2>&1; then
-              break
+          ready_streak=0
+          for _ in $(seq 1 60); do
+            if docker exec "pg-verify-${{ matrix.pg_major }}" psql -X -U postgres -d appdb -t -A -c "SELECT 1" >/dev/null 2>&1; then
+              ready_streak=$((ready_streak + 1))
+              if [ "$ready_streak" -ge 2 ]; then
+                break
+              fi
+            else
+              ready_streak=0
             fi
             sleep 1
           done
-          docker exec "pg-verify-${{ matrix.pg_major }}" pg_isready -U postgres -d appdb
+          docker exec "pg-verify-${{ matrix.pg_major }}" psql -X -v ON_ERROR_STOP=1 -U postgres -d appdb -c "SELECT version();" 
 
       - name: Bootstrap dba_mcp_ro, Diagnostic Views & Sample Schema
         run: |
